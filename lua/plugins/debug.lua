@@ -85,6 +85,46 @@ return {
             dap.listeners.after.event_continued.dapui_config = hide_soon
             dap.listeners.before.event_terminated.dapui_config = hide_now
             dap.listeners.before.event_exited.dapui_config = hide_now
+
+            -- Stopping must also stop the app. With console = "integratedTerminal" the app runs
+            -- as a job in dap-ui's console buffer ("[easydotnet] debugger", unlisted, so :ls
+            -- doesn't show it). nvim-dap only frees that buffer when the job exits, and Shift+F5
+            -- ends the debug session without killing the app on Windows. The next F5 then tries
+            -- to start a terminal in the still-busy buffer ("jobstart(term=true) requires
+            -- unmodified buffer"), netcoredbg never hears back ("Debug adapter didn't respond"),
+            -- and only restarting Neovim (which kills the job) got you out.
+            local function kill_console_job(buf)
+                if not (buf and vim.api.nvim_buf_is_valid(buf)) then return end
+                local chan = vim.bo[buf].channel
+                if not chan or chan <= 0 then return end
+                local ok, pid = pcall(vim.fn.jobpid, chan)
+                if ok and pid and pid > 0 and vim.fn.has("win32") == 1 then
+                    -- the whole tree: the app may have spawned children holding the port/dll
+                    vim.fn.system({ "taskkill", "/T", "/F", "/PID", tostring(pid) })
+                end
+                pcall(vim.fn.jobstop, chan)
+                -- wait for it to really exit, then mark the buffer reusable (what nvim-dap does
+                -- itself on exit) so the next launch can't race the exit callback
+                pcall(vim.fn.jobwait, { chan }, 2000)
+                pcall(function() vim.bo[buf].modified = false end)
+            end
+
+            local function kill_session_app(session)
+                kill_console_job(session and session.term_buf)
+            end
+            dap.listeners.after.event_terminated.kill_app = kill_session_app
+            dap.listeners.after.disconnect.kill_app = kill_session_app
+
+            -- Belt and braces for sessions that died without those events (adapter crash):
+            -- clear any console still running a job before a new launch needs it.
+            local function free_consoles()
+                for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+                    local ft = vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].filetype or ""
+                    if ft == "dapui_console" or ft == "dap-terminal" then kill_console_job(buf) end
+                end
+            end
+            dap.listeners.before.launch.free_consoles = free_consoles
+            dap.listeners.before.attach.free_consoles = free_consoles
         end,
     },
 }
