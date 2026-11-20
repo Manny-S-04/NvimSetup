@@ -214,25 +214,6 @@ function M.ref_in_word(word)
   return word:match("[%w%-]*%d+")
 end
 
---- Does `wanted` (as typed: "I12", "PRJ-I12", "#12", "12") name this item?
---- A bare number matches the item whose key/number ends in exactly those digits.
-function M.item_matches(it, wanted)
-  local w = wanted:upper():gsub("^#", "")
-  local key, no = (it.key or ""):upper(), tostring(it.no or ""):upper()
-  if w == key or w == no then
-    return true
-  end
-  if w:match("^%d+$") then
-    return key:match("(%d+)$") == w or no:match("(%d+)$") == w
-  end
-  -- a project prefix on either side: "I12" finds "PRJ-I12", and "PRJ-I12" (copied from a
-  -- commit message) finds an item whose key is just "I12"
-  local function ends_with(s, tail)
-    return tail ~= "" and s:match("%-" .. vim.pesc(tail) .. "$") ~= nil
-  end
-  return ends_with(key, w) or ends_with(no, w) or ends_with(w, key) or ends_with(w, no)
-end
-
 --- :SprintsItem CV-I22516 — searches the project's sprints for the number (the sprint it was
 --- last found in first, then active, backlog, upcoming, completed newest first) and opens it.
 local function cmd_item(cmd_opts)
@@ -533,10 +514,6 @@ local COMMANDS = {
     desc = "Show a raw Zoho Sprints API response",
   } },
 }
-M.NAMES = vim.tbl_map(function(c)
-  return c[1]
-end, COMMANDS)
-
 function M.setup()
   for _, c in ipairs(COMMANDS) do
     local fn = c[4] == false and c[2] or guarded(c[2])

@@ -30,10 +30,12 @@ describe("sprints.list", function()
   before_each(function()
     original_request = client.request
     requests = {}
+    sprints.clear_cache()
   end)
 
   after_each(function()
     client.request = original_request
+    sprints.LIST_TTL_MS = 10 * 60 * 1000
   end)
 
   -- by_type: code -> rows (page 1 only; page 2 is empty). Unlisted codes return nothing.
@@ -87,9 +89,37 @@ describe("sprints.list", function()
     assert.is_nil(err)
     assert.are.equal("export list", list[1].name)
 
+    sprints.clear_cache()
     stub({}, { [1] = true, [2] = true, [3] = true, [4] = true })
     local none, err2 = await(function(cb) sprints.list("T", "P", cb) end)
     assert.is_nil(none)
     assert.are.equal("bad type 2", err2.message)
+  end)
+
+  it("caches the list: repeat and parallel callers share one fetch until the TTL or a reload", function()
+    stub({ [2] = { { "a1", "export list" } } })
+    local got = {}
+    for i = 1, 3 do -- parallel, cold: one fetch between them
+      sprints.list("T", "P", function(l)
+        got[i] = l
+      end)
+    end
+    vim.wait(1000, function()
+      return got[3] ~= nil
+    end, 5)
+    local fetches = #requests
+    assert.is_true(fetches > 0)
+    assert.are.same(got[1], got[3])
+
+    await(function(cb) sprints.active("T", "P", cb) end) -- warm: no requests
+    assert.are.equal(fetches, #requests)
+
+    sprints.clear_cache() -- :SprintsReload
+    await(function(cb) sprints.list("T", "P", cb) end)
+    assert.are.equal(2 * fetches, #requests)
+
+    sprints.LIST_TTL_MS = -1 -- expired
+    await(function(cb) sprints.list("T", "P", cb) end)
+    assert.are.equal(3 * fetches, #requests)
   end)
 end)

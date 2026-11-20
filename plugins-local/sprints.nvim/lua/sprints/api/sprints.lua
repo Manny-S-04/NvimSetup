@@ -50,6 +50,18 @@ end
 
 local names = {} -- "team/project" -> { sprint id -> name }, filled by list() and backlog_id()
 local backlog_cache = {}
+local list_cache = {} -- "team/project" -> { at = ms, list = sprints }
+local list_waiting = {}
+
+-- The sprint list backs every list, search and item open (for the Sprint: line), so it's
+-- cached instead of re-fetched (4+ requests) each time. Sprints only change when one is
+-- started or completed, so a short TTL picks that up without :SprintsReload.
+M.LIST_TTL_MS = 10 * 60 * 1000
+
+--- Forget the sprint list and names (:SprintsReload). The backlog id never changes: kept.
+function M.clear_cache()
+  names, list_cache, list_waiting = {}, {}, {}
+end
 
 --- Sprint name if known (any list() or backlog_id() call this session teaches it), else nil.
 function M.name_of(team, project, sprint_id)
@@ -108,7 +120,7 @@ function M.from_typed(results)
   return M.sort(out)
 end
 
-function M.list(team, project, cb)
+local function fetch_list(team, project, key, cb)
   local path = ("/team/%s/projects/%s/sprints/"):format(team, project)
   local fns = {}
   for _, code in ipairs(M.LIST_TYPES) do
@@ -126,13 +138,25 @@ function M.list(team, project, cb)
     if #errs == #results then
       return cb(nil, errs[1].err)
     end
-    local out, key = M.from_typed(results), team .. "/" .. project
+    local out = M.from_typed(results)
     names[key] = names[key] or {}
     for _, s in ipairs(out) do
       names[key][s.id] = s.name
     end
+    list_cache[key] = { at = vim.uv.now(), list = out }
     cb(out, nil)
   end)
+end
+
+function M.list(team, project, cb)
+  local key = team .. "/" .. project
+  local hit = list_cache[key]
+  if hit and vim.uv.now() - hit.at < M.LIST_TTL_MS then
+    return async.ok(cb, hit.list)
+  end
+  async.shared(list_waiting, key, function(done)
+    fetch_list(team, project, key, done)
+  end, cb)
 end
 
 --- Active sprints only (a project can run more than one).
@@ -168,7 +192,6 @@ local function find_key(t, wanted, depth)
   end
   return nil
 end
-M._find_key = find_key
 
 --- backlogId from project details: the decoded positional row first, then a key search.
 function M.backlog_from_details(body, project)
