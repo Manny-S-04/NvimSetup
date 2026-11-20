@@ -56,7 +56,7 @@ local function active_fetcher(team, project, on_sprints)
         return cb(nil, err)
       end
       if #active == 0 then
-        return cb(nil, { message = "no active sprint in this project (try :SprintsSprint pick)" })
+        return cb(nil, { message = "no active sprint in this project (:SprintsSprint picks any sprint)" })
       end
       local ids, names = {}, {}
       for _, s in ipairs(active) do
@@ -99,14 +99,8 @@ local function open_sprint(team, project, sprint)
   })
 end
 
-local function cmd_sprint(cmd_opts)
-  local arg = vim.trim(cmd_opts.args or "")
-  if arg == "" then
-    return open_active({})
-  end
-  if arg ~= "pick" then
-    return vim.notify("sprints.nvim: usage :SprintsSprint [pick]", vim.log.levels.WARN)
-  end
+--- :SprintsSprint — pick any sprint (active first, so <CR> on the first entry is the active one).
+local function cmd_sprint()
   require("sprints.ui.context").project(function(team, project)
     api("sprints").list(team, project, function(list, err)
       if not list then
@@ -467,7 +461,7 @@ local function cmd_help()
     "  :SprintsNew             New item (in the active sprint; :w creates)",
     "  :SprintsFind [PRESET]   Build a query from menus, or run a saved preset",
     "  :SprintsSearch[!] WORDS Items matching words or a number (open sprints + backlog; ! = all sprints); no arg = :SprintsFind",
-    "  :SprintsSprint [pick]   Active sprint(s); pick = choose any sprint",
+    "  :SprintsSprint          Pick a sprint (active first) and list its items",
     "  :SprintsBacklog         The project backlog",
     "  :SprintsItem [NO]       Open an item by number (defaults to the word under the cursor)",
     "  :SprintsProject         Switch project for this session",
@@ -518,13 +512,7 @@ local COMMANDS = {
     end,
     desc = "Open / refresh / step through the Sprints worklist",
   } },
-  { "SprintsSprint", cmd_sprint, {
-    nargs = "?",
-    complete = function()
-      return { "pick" }
-    end,
-    desc = "Items in the active sprint (or pick one)",
-  } },
+  { "SprintsSprint", cmd_sprint, { nargs = 0, desc = "Pick a sprint (active first) and list its items" } },
   { "SprintsBacklog", cmd_backlog, { nargs = 0, desc = "Items in the project backlog" } },
   { "SprintsItem", cmd_item, { nargs = "?", desc = "Open a Zoho Sprints item by number" } },
   { "SprintsProject", function()
