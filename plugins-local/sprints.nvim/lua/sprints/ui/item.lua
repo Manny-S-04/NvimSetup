@@ -42,13 +42,14 @@ local function key_of(bufnr)
 end
 
 local function render_into(bufnr, item)
+  item.url = items.browse_url(item.ref, item.no)
   local lines, highlights, marks = render.render(item)
   last_marks[bufnr] = marks
   util.set_lines(bufnr, lines)
   util.apply_highlights(bufnr, highlights)
   vim.b[bufnr].sprints_ref = item.ref
   vim.b[bufnr].sprints_key = item.key
-  vim.b[bufnr].sprints_url = items.browse_url(item.ref, item.no)
+  vim.b[bufnr].sprints_url = item.url
   last_item[bufnr] = item
   util.set_readonly(bufnr, true)
   pcall(function()

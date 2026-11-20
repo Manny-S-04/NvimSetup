@@ -135,6 +135,12 @@ function M.render(item)
     end
   end
 
+  if item.url and item.url ~= "" then -- last, so G lands on it; gx/yu open or copy it anywhere
+    add("")
+    local label = ("%-14s"):format("Link:")
+    hl(add(label .. item.url), #label, #label + #item.url, "Underlined")
+  end
+
   return lines, highlights, marks
 end
 
