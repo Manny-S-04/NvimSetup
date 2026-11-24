@@ -519,16 +519,13 @@ function M.read_cmd(bufnr)
 end
 
 --- Fetch and open. `hint` (e.g. the key from a list row) only feeds the loading message.
---- The loading line is transient progress, so it's echoed outside :messages history and
---- cleared once the item opens; a failure replaces it with the error (which is kept).
 function M.open_ref(ref, hint, opts)
-  vim.api.nvim_echo({ { "sprints.nvim: loading " .. (hint or ref.item) .. "…" } }, false, {})
+  vim.notify("sprints.nvim: loading " .. (hint or ref.item) .. "…")
   items.get(ref, function(item, err)
     if not item then
       return util.notify_error("failed to fetch " .. (hint or ref.item), err)
     end
     M.open(item, opts)
-    vim.api.nvim_echo({ { "" } }, false, {})
   end)
 end
 
