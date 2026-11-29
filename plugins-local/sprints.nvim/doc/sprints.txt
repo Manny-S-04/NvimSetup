@@ -1,0 +1,96 @@
+*sprints.txt*  Zoho Sprints in Neovim
+
+==============================================================================
+CONTENTS                                                     *sprints.nvim*
+
+  Setup ................ |sprints-setup|
+  Configuration ........ |sprints-config|
+  Commands ............. |sprints-commands|
+  Editing .............. |sprints-edit|
+
+==============================================================================
+SETUP                                                        *sprints-setup*
+
+Zoho uses OAuth. Create a Self Client at https://api-console.zoho.<dc>,
+generate a code with the scopes listed in the README, exchange it for a
+refresh token, then set:
+
+  ZOHO_DC              data centre: com, eu, uk, in, au, jp, ca, sa, cn
+  ZOHO_CLIENT_ID       Self Client id
+  ZOHO_CLIENT_SECRET   Self Client secret
+  ZOHO_REFRESH_TOKEN   refresh token (doesn't expire unless revoked)
+
+Optional: ZOHO_SPRINTS_TEAM, ZOHO_SPRINTS_PROJECT, and ZOHO_SPRINTS_USER (or
+ZOHO_EMAIL to look your user id up). Run |:checkhealth| sprints to verify.
+
+==============================================================================
+CONFIGURATION                                               *sprints-config*
+
+>lua
+  require("sprints").setup({
+    dc = "eu",
+    team_id = nil, project_id = nil, user_id = nil, email = nil,
+    page_size = 100,
+    item_url = "https://sprints.zoho.{dc}/team/{team}#itemdetails/P{project}/I{item}",
+    api_url = nil, accounts_url = nil, -- host overrides (mock server, proxy)
+    open_cmd = "split",       -- "split" | "vsplit" | "tabnew" | "edit"
+    keymaps = { item = { ... }, list = { ... } }, -- false disables a key
+  })
+<
+Explicit options win over environment variables, which win over defaults.
+`item_url` placeholders: {dc} {team} {project} {sprint} {item} {no}.
+
+==============================================================================
+COMMANDS                                                  *sprints-commands*
+
+:SprintsMine             Your items in the active sprint(s).
+:SprintsBoard            Active sprint(s) grouped by status.
+:SprintsBacklog          Items in the project backlog.
+:SprintsNew              New item; :w creates.
+:SprintsItem [NO]        Open an item (CV-I12, I12, 12; default: under cursor).
+                         Searches every sprint, last-known sprint first.
+:SprintsSearch[!] {words} Zoho's search (title or number) in open sprints
+                         and the backlog; with ! in every sprint. No words:
+                         |:SprintsFind|.
+:SprintsFind [PRESET]    Build a query from menus (where, owner, status,
+                         type, priority, text, created by me), or run a
+                         saved preset. "★ Save as preset" stores the query.
+:SprintsSprint [pick]    Items in the active sprint(s), or pick any sprint.
+:SprintsProject          Switch project for this session.
+:SprintsRefresh          Refresh the current item buffer.
+:SprintsParent [KEY]     Open KEY's parent.
+:SprintsChildren [KEY]   List KEY's sub items.
+:SprintsWork [KEY]       Worklist = KEY's parent's sub items (KEY's own if
+                         it has no parent). Needs harpoon (harpoon2).
+:SprintsWorklist [sub]   Open the worklist (harpoon menu); refresh | add |
+                         next | prev.
+                         KEY defaults to the item buffer you're in, the list
+                         row under the cursor, or the number under it.
+:SprintsRaw {what}       Raw API response (teams, projects, project,
+                         sprints, statuses, users, get {path}
+                         [key=value ...] with
+                         {team}/{project} filled in).
+:Sprints                 Help.
+
+List buffer: <CR> open, n new, b board, m only mine, yk/yu copy key/link,
+gx browser, W list = worklist, + add to worklist, r refresh, g? help.
+Item buffer: s status, e edit (:w saves), c comment (:w posts), C / dc edit /
+delete the comment under the cursor, F set a custom field, a add/remove
+me, o add/remove owner, A remove all owners, p priority, yk/yu copy key/link,
+gx browser, gp parent, gc sub items, W worklist = parent's items, + add to
+worklist, gR raw response, r refresh, g? help.
+
+Item buffers are named by key, sprints://I22516 (like jira.nvim's
+jira://CV-1), so harpoon, |:b| and |:e| find them. A buffer opened from the
+name alone (harpoon after the buffer was closed, :e, a session) loads the
+item; so does sprints:/I22516, the name with its slashes collapsed. When
+lazy-loading, add `event = "BufReadCmd sprints:/*"` to the spec.
+
+==============================================================================
+EDITING                                                     *sprints-edit*
+
+`e` in an item and |:SprintsNew| open a buffer: "# Title" on line 1, then
+"Field: value" lines, then "---" and the description in markdown. Allowed
+values show as virtual text. :w sends only the changed fields.
+
+ vim:tw=78:ts=8:ft=help:norl:

@@ -163,6 +163,10 @@ vim.api.nvim_create_user_command("LSB", function()
     vim.api.nvim_buf_set_lines(0, 0, -1, false, vim.split(vim.fn.execute("ls"), "\n"))
 end, {})
 
+vim.api.nvim_create_user_command("TB", function()
+    vim.cmd("Telescope buffers")
+end, {})
+
 local function open_scratch_buffer(lines, title)
     local name = title or "[Scratch]"
     local existing = vim.fn.bufnr(name)
@@ -310,6 +314,9 @@ require("lazy").setup("plugins")
 require("vs-keymaps")
 require("keymap-search")
 require("csharp-lsp").setup()
+require("crash-guard").setup()   -- F12, crash breadcrumbs, :Doctor
+require("dotnet-procs").setup()  -- kill Roslyn/netcoredbg/API left behind by a crash, :DotnetCleanup
+require("guide").setup()         -- F1: what can I do here?  <leader>H: all how-tos
 
 local resize_mode_active = false
 
