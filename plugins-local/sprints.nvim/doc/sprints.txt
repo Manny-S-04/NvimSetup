@@ -55,7 +55,7 @@ COMMANDS                                                  *sprints-commands*
 :SprintsFind [PRESET]    Build a query from menus (where, owner, status,
                          type, priority, text, created by me), or run a
                          saved preset. "★ Save as preset" stores the query.
-:SprintsSprint [pick]    Items in the active sprint(s), or pick any sprint.
+:SprintsSprint           Pick any sprint (active first) and list its items.
 :SprintsProject          Switch project for this session.
 :SprintsRefresh          Refresh the current item buffer.
 :SprintsParent [KEY]     Open KEY's parent.

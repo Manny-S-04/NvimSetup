@@ -283,62 +283,59 @@ function M.comments(ref, cb)
   end)
 end
 
---- Item with its comments. Comments failing (e.g. while that endpoint is unverified) doesn't
---- fail the item: it's shown with a note instead.
+--- Item with its comments and custom fields, in one parallel round: the details, notes and
+--- field definitions don't depend on each other (notes are addressed by item id alone).
+--- Comments, custom fields or sprint names failing doesn't fail the item: it's shown with a
+--- note instead.
 function M.get(ref, cb)
   local sprints = require("sprints.api.sprints")
+  local fields = require("sprints.api.fields")
+  local function soft(fetch) -- a failure becomes a value, so async.all doesn't abort the item
+    return function(done)
+      fetch(function(value, err)
+        done({ value = value, err = err }, nil)
+      end)
+    end
+  end
   async.all({
     function(done)
       workspace.meta(ref.team, ref.project, done)
     end,
-    function(done) -- sprint names for the Sprint: line; failure here mustn't fail the item
+    function(done)
+      client.request("GET", item_path(ref), { query = { action = M.ENDPOINTS.details_action } }, done)
+    end,
+    soft(function(done) -- sprint names for the Sprint: line
       if sprints.name_of(ref.team, ref.project, ref.sprint) then
         return done(true, nil)
       end
-      sprints.list(ref.team, ref.project, function()
-        done(true, nil)
-      end)
-    end,
-  }, function(res, merr)
-    local meta = res and res[1]
-    if not meta then
-      return cb(nil, merr)
+      sprints.list(ref.team, ref.project, done)
+    end),
+    soft(function(done)
+      M.comments(ref, done)
+    end),
+    soft(function(done)
+      fields.project_fields(ref.team, ref.project, done)
+    end),
+  }, function(res, err)
+    if not res then
+      return cb(nil, err)
     end
-    client.request("GET", item_path(ref), { query = { action = M.ENDPOINTS.details_action } }, function(result, err)
-      if not result then
-        return cb(nil, err)
-      end
-      local row = details_row(result.body or {}, ref.item)
-      local _, side = async.merge({ result.body or {} }, "item")
-      local item = M.normalise(row, ref, meta, side)
-      item.raw_body = result.body
-      local fields = require("sprints.api.fields")
-      async.all({
-        function(done)
-          M.comments(item.ref, function(comments, cerr)
-            if comments then
-              item.comments = comments
-            else
-              item.comments_error = cerr and cerr.message or "could not load comments"
-            end
-            done(true, nil)
-          end)
-        end,
-        function(done) -- custom fields: failure leaves them out, the item still shows
-          fields.project_fields(ref.team, ref.project, function(list, ferr)
-            if list then
-              item.field_defs = list
-              item.custom_fields = fields.values(item, list, meta.users)
-            else
-              item.fields_error = ferr and ferr.message or "could not load custom fields"
-            end
-            done(true, nil)
-          end)
-        end,
-      }, function()
-        cb(item, nil)
-      end)
-    end)
+    local meta, body, comments, defs = res[1], res[2].body or {}, res[4], res[5]
+    local _, side = async.merge({ body }, "item")
+    local item = M.normalise(details_row(body, ref.item), ref, meta, side)
+    item.raw_body = res[2].body
+    if comments.value then
+      item.comments = comments.value
+    else
+      item.comments_error = comments.err and comments.err.message or "could not load comments"
+    end
+    if defs.value then
+      item.field_defs = defs.value
+      item.custom_fields = fields.values(item, defs.value, meta.users)
+    else
+      item.fields_error = defs.err and defs.err.message or "could not load custom fields"
+    end
+    cb(item, nil)
   end)
 end
 

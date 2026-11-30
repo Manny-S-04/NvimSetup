@@ -60,6 +60,7 @@ describe("sprints.api.items", function()
     config.setup({ dc = "eu", client_id = "i", client_secret = "s", refresh_token = "r", email = "MANNY@example.com", page_size = 2 })
     workspace.clear_cache()
     fields.clear_cache()
+    require("sprints.api.sprints").clear_cache()
     original_request = client.request
     requests = {}
   end)
@@ -138,6 +139,11 @@ describe("sprints.api.items", function()
     end)
     local item = await(function(cb) items.get(vim.tbl_extend("force", ref, { item = "9" }), cb) end)
     assert.are.equal("A", item.summary)
+    -- comments and custom fields both need the item module: one shared lookup on a cold cache
+    local module_lookups = vim.tbl_filter(function(r)
+      return r.path == "/team/T/settings/customization/modules/"
+    end, requests)
+    assert.are.equal(1, #module_lookups)
     assert.is_false(item.comments[1].can_edit)
     assert.is_true(item.comments[1].can_delete)
     -- custom fields: the project's UDF fields in layout order, option ids shown as titles

@@ -66,8 +66,6 @@ local function by_id_with_name(rows, name_fields)
   return out
 end
 
---- Lookup tables for one project.
---- @return { statuses: table, types: table, priorities: table, users: table, status_order: string[] }
 local meta_waiting = {} -- key -> callbacks queued behind an in-flight fetch
 
 --- rows_any across several page bodies.
@@ -79,25 +77,7 @@ local function rows_across(bodies, prefixes)
   return out
 end
 
-function M.meta(team, project, cb)
-  local key = team .. "/" .. project
-  if meta_cache[key] then
-    return async.ok(cb, meta_cache[key])
-  end
-  -- Parallel callers (e.g. one items.list per sprint) share one fetch instead of each
-  -- firing the same four requests.
-  if meta_waiting[key] then
-    return table.insert(meta_waiting[key], cb)
-  end
-  meta_waiting[key] = { cb }
-  local function finish(meta, err)
-    local queue = meta_waiting[key] or {}
-    meta_waiting[key] = nil
-    for _, waiter in ipairs(queue) do
-      waiter(meta, err)
-    end
-  end
-
+local function fetch_meta(team, project, key, finish)
   local base = ("/team/%s/projects/%s"):format(team, project)
   local function get(path, query)
     return function(done)
@@ -143,6 +123,19 @@ function M.meta(team, project, cb)
     meta_cache[key] = meta
     finish(meta, nil)
   end)
+end
+
+--- Lookup tables for one project. Parallel callers (e.g. one items.list per sprint) share
+--- one fetch instead of each firing the same four requests.
+--- @return { statuses: table, types: table, priorities: table, users: table, status_order: string[] }
+function M.meta(team, project, cb)
+  local key = team .. "/" .. project
+  if meta_cache[key] then
+    return async.ok(cb, meta_cache[key])
+  end
+  async.shared(meta_waiting, key, function(finish)
+    fetch_meta(team, project, key, finish)
+  end, cb)
 end
 
 

@@ -317,6 +317,8 @@ require("csharp-lsp").setup()
 require("crash-guard").setup()   -- F12, crash breadcrumbs, :Doctor
 require("dotnet-procs").setup()  -- kill Roslyn/netcoredbg/API left behind by a crash, :DotnetCleanup
 require("guide").setup()         -- F1: what can I do here?  <leader>H: all how-tos
+-- :F5Smoke [runs] [timeout_s] [url]: press F5 N times, check the app answers each time (scripts/f5-smoke.ps1)
+vim.api.nvim_create_user_command("F5Smoke", function(o) require("f5smoke").run(o.fargs) end, { nargs = "*" })
 
 local resize_mode_active = false
 

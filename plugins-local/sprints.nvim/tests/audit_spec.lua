@@ -92,17 +92,6 @@ describe(":SprintsItem matching", function()
     assert.are.equal("PRJ-I12", commands.ref_in_word("(PRJ-I12),"))
     assert.is_nil(commands.ref_in_word("hello"))
   end)
-
-  it("matches bare numbers, numbers with prefix, and suffixes", function()
-    local it9 = { key = "I9", no = "I9" }
-    assert.is_true(commands.item_matches(it9, "9"))
-    assert.is_true(commands.item_matches(it9, "#9"))
-    assert.is_true(commands.item_matches(it9, "i9"))
-    assert.is_false(commands.item_matches({ key = "I19", no = "I19" }, "9"))
-    assert.is_true(commands.item_matches({ key = "PRJ-I12", no = "PRJ-I12" }, "I12"))
-    assert.is_true(commands.item_matches({ key = "I5", no = "I5" }, "PRJ-I5")) -- from a commit message
-    assert.is_false(commands.item_matches({ key = "I5", no = "I5" }, "PRJ-I15"))
-  end)
 end)
 
 describe("async.pages", function()

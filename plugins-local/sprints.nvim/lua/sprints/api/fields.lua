@@ -28,6 +28,7 @@ local M = {}
 
 local module_cache = {} -- team -> item module id
 local fields_cache = {} -- "team/project" -> fields
+local waiting = { module = {}, fields = {} } -- in-flight fetches (async.shared)
 
 function M.clear_cache()
   module_cache, fields_cache = {}, {}
@@ -52,18 +53,20 @@ function M.item_module(team, cb)
   if module_cache[team] then
     return async.ok(cb, module_cache[team])
   end
-  client.request("GET", ("/team/%s/settings/customization/modules/"):format(team),
-    { query = { action = "data", index = 1, range = 50 } }, function(result, err)
-      if not result then
-        return cb(nil, err)
-      end
-      local id = M.parse_item_module(result.body)
-      if not id then
-        return cb(nil, { message = "no item module in the modules list (set item_module_id in setup)" })
-      end
-      module_cache[team] = id
-      cb(id, nil)
-    end)
+  async.shared(waiting.module, team, function(done)
+    client.request("GET", ("/team/%s/settings/customization/modules/"):format(team),
+      { query = { action = "data", index = 1, range = 50 } }, function(result, err)
+        if not result then
+          return done(nil, err)
+        end
+        local id = M.parse_item_module(result.body)
+        if not id then
+          return done(nil, { message = "no item module in the modules list (set item_module_id in setup)" })
+        end
+        module_cache[team] = id
+        done(id, nil)
+      end)
+  end, cb)
 end
 
 local function is_id(k)
@@ -211,28 +214,30 @@ function M.project_fields(team, project, cb)
   if fields_cache[key] then
     return async.ok(cb, fields_cache[key])
   end
-  M.item_module(team, function(module, merr)
-    if not module then
-      return cb(nil, merr)
-    end
-    async.all({
-      function(done)
-        client.request("GET", ("/team/%s/settings/customization/modules/%s/fields/"):format(team, module),
-          { query = { action = "data" } }, done)
-      end,
-      function(done)
-        client.request("GET", ("/team/%s/projects/%s/modules/%s/"):format(team, project, module),
-          { query = { action = "formfields" } }, done)
-      end,
-    }, function(res, err)
-      if not res then
-        return cb(nil, err)
+  async.shared(waiting.fields, key, function(finish)
+    M.item_module(team, function(module, merr)
+      if not module then
+        return finish(nil, merr)
       end
-      local list = M.merge(M.parse_definitions(res[1].body), M.parse_layout(res[2].body))
-      fields_cache[key] = list
-      cb(list, nil)
+      async.all({
+        function(done)
+          client.request("GET", ("/team/%s/settings/customization/modules/%s/fields/"):format(team, module),
+            { query = { action = "data" } }, done)
+        end,
+        function(done)
+          client.request("GET", ("/team/%s/projects/%s/modules/%s/"):format(team, project, module),
+            { query = { action = "formfields" } }, done)
+        end,
+      }, function(res, err)
+        if not res then
+          return finish(nil, err)
+        end
+        local list = M.merge(M.parse_definitions(res[1].body), M.parse_layout(res[2].body))
+        fields_cache[key] = list
+        finish(list, nil)
+      end)
     end)
-  end)
+  end, cb)
 end
 
 --- How a field is asked for: "one" (pick an option), "many", "user", "date", "datetime",

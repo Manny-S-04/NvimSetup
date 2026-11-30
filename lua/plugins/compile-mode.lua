@@ -9,7 +9,8 @@ return {
     config = function()
         ---@type CompileModeOpts
         vim.g.compile_mode = {
-            baleia_setup = true,
+            -- baleia_setup = true is deprecated (warns on startup, removed in v6): same thing
+            ansi_color = { kind = "render" },
             bang_expansion = true,
             default_command = "",
             -- To use different defaults based on filetype, you can use a table:

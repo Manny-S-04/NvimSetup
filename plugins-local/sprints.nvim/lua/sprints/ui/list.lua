@@ -267,6 +267,5 @@ function M.refresh_all()
   end
 end
 
-M._state = state -- tests
 
 return M
