@@ -58,6 +58,7 @@ M.ENDPOINTS = {
     del_owner_ids = "delusers", -- update only
     points = "point",
     check_dependent = "chkdependent",
+    release_ids = "releaseids", -- JSON array of every release the item should be in
   },
   create_only = { owner_ids = true },
   update_only = { add_owner_ids = true, del_owner_ids = true },
@@ -141,6 +142,7 @@ function M.normalise(row, ref, meta, side)
   local no = decode.pick(row, F.no)
   local epic = decode.pick(row, F.epic)
   local is_parent = decode.pick(row, F.is_parent)
+  local release_ids, release = require("sprints.api.releases").of_row(row)
   return {
     id = row.id,
     key = M.display_key(no, row.id),
@@ -159,6 +161,8 @@ function M.normalise(row, ref, meta, side)
     type_id = decode.pick(row, F.type) and tostring(decode.pick(row, F.type)) or nil,
     points = decode.pick(row, F.points),
     epic = epic and (lookup(side.epic, epic) or tostring(epic)) or nil,
+    release_ids = release_ids,
+    release = release,
     parent_id = M.real_id(decode.pick(row, F.parent)),
     is_parent = is_parent == true or is_parent == "true" or is_parent == 1 or is_parent == "1",
     created = decode.pick(row, F.created),
@@ -316,6 +320,9 @@ function M.get(ref, cb)
     soft(function(done)
       fields.project_fields(ref.team, ref.project, done)
     end),
+    soft(function(done) -- workspace url name + project number for the web link
+      workspace.link_info(ref.team, ref.project, done)
+    end),
   }, function(res, err)
     if not res then
       return cb(nil, err)
@@ -324,6 +331,7 @@ function M.get(ref, cb)
     local _, side = async.merge({ body }, "item")
     local item = M.normalise(details_row(body, ref.item), ref, meta, side)
     item.raw_body = res[2].body
+    item.link = res[6].value
     if comments.value then
       item.comments = comments.value
     else
@@ -532,18 +540,40 @@ function M.delete_comment(ref, note_id, cb)
   end)
 end
 
-function M.browse_url(ref, no)
+--- The item's web link. Pure.
+---@param link table|nil { workspace, project_no } from workspace.link_info; without it the
+--- link can't be built for the default template, so nil is returned rather than a dead URL
+---@return string|nil
+function M.browse_url(ref, no, link)
+  link = link or {}
   local subs = {
     dc = config.domain(),
     team = ref.team,
     project = ref.project,
     sprint = ref.sprint,
     item = ref.item,
-    no = no and tostring(no) or "",
+    no = no and (tostring(no):match("%d+") or tostring(no)) or nil,
+    workspace = link.workspace,
+    project_no = link.project_no,
   }
-  return (config.options.item_url:gsub("{(%w+)}", function(k)
-    return subs[k] or ""
-  end))
+  local missing = false
+  local url = config.options.item_url:gsub("{([%w_]+)}", function(k)
+    local v = subs[k]
+    if v == nil or v == "" then
+      missing = true
+      return ""
+    end
+    return tostring(v)
+  end)
+  return not missing and url or nil
+end
+
+--- browse_url, fetching what the link needs first. cb(url|nil, err).
+function M.browse_url_async(ref, no, cb)
+  workspace.link_info(ref.team, ref.project, function(link, err)
+    local url = M.browse_url(ref, no, link)
+    cb(url, not url and (err or { message = "could not build the link" }) or nil)
+  end)
 end
 
 return M

@@ -302,7 +302,35 @@ describe("sprints.api.items", function()
 
   it("fills the browse url template", function()
     config.options.item_url = "https://sprints.zoho.{dc}/t/{team}/{project}/{sprint}/{item}/{no}"
-    assert.are.equal("https://sprints.zoho.eu/t/T/P/S/9/I9",
+    assert.are.equal("https://sprints.zoho.eu/t/T/P/S/9/9",
       items.browse_url({ team = "T", project = "P", sprint = "S", item = "9" }, "I9"))
+  end)
+
+  it("builds the live web link from the workspace and project number", function()
+    config.options.item_url = config.defaults and config.defaults.item_url
+      or "https://sprints.zoho.{dc}/workspace/{workspace}#P{project_no}/itemdetails/I{no}/details"
+    assert.are.equal("https://sprints.zoho.eu/workspace/woodwardassociates#P15/itemdetails/I22709/details",
+      items.browse_url({ team = "T", project = "P", item = "9" }, "22709",
+        { workspace = "woodwardassociates", project_no = "15" }))
+  end)
+
+  it("gives no link rather than a dead one when the project number is unknown", function()
+    config.options.item_url = "https://sprints.zoho.{dc}/workspace/{workspace}#P{project_no}/itemdetails/I{no}/details"
+    assert.is_nil(items.browse_url({ team = "T", project = "P", item = "9" }, "22709", { workspace = "w" }))
+  end)
+
+  it("reads an item's releases (live details shape, names trimmed)", function()
+    local item = items.normalise({
+      id = "9",
+      releaseIds = { "46699000000135061" },
+      releaseInfo = { ["46699000000135061"] = { no = "27", name = "2027.01\r\n" } },
+    }, { team = "T", project = "P", sprint = "S" }, {}, {})
+    assert.are.same({ "46699000000135061" }, item.release_ids)
+    assert.are.equal("2027.01", item.release)
+  end)
+
+  it("sends releases as releaseids with chkdependent", function()
+    assert.are.same({ releaseids = '["r1","r2"]', chkdependent = "true", statusid = "s2" },
+      items.to_form({ release_ids = vim.json.encode({ "r1", "r2" }), check_dependent = "true", status_id = "s2" }, "update"))
   end)
 end)

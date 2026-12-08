@@ -11,6 +11,7 @@ local META_FIELDS = {
   { key = "issue_type", label = "Type" },
   { key = "points", label = "Points" },
   { key = "sprint_name", label = "Sprint" },
+  { key = "release", label = "Release", empty = "—" },
   { key = "epic", label = "Epic" },
   { key = "reporter", label = "Created by" },
   { key = "updated", label = "Updated", date = true, time = true },

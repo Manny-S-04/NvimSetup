@@ -115,4 +115,61 @@ describe("sprints item buffers", function()
     vim.wait(50)
     assert.is_nil(found_for)
   end)
+  it("s learns a required field Zoho won't name: asks, retries, then asks up front next time", function()
+    local items = require("sprints.api.items")
+    local required = require("sprints.api.required")
+    local path = vim.fn.tempname()
+    required.path = function()
+      return path
+    end
+    items.statuses = function(_, cb)
+      cb({ { id = "s1", name = "To do" }, { id = "s2", name = "Ready to test" } }, nil)
+    end
+    require("sprints.api.releases").list = function(_, _, cb)
+      cb({ { id = "r1", name = "2027.01" } }, nil)
+    end
+    local sent = {}
+    items.set_status = function(_, status_id, cb, extra)
+      table.insert(sent, { status = status_id, extra = vim.deepcopy(extra or {}) })
+      if not (extra and extra.release_ids) then
+        return cb(nil, { message = "Please fill up the mandatory fields" })
+      end
+      cb(true, nil)
+    end
+    local orig_select = vim.ui.select
+    vim.ui.select = function(list, opts, on_choice)
+      local p = opts.prompt or ""
+      if p:match("→") then
+        return on_choice(list[2]) -- Ready to test
+      elseif p:match("required field") then
+        return on_choice(list[1]) -- Release
+      elseif p:match("^Release") then
+        for _, o in ipairs(list) do -- toggle 2027.01 on the first pass, then done
+          if o.id == "r1" and not opts.format_item(o):match("✓") then
+            return on_choice(o)
+          end
+        end
+        return on_choice(list[1])
+      end
+      on_choice(nil)
+    end
+
+    local bufnr = ui.open(item("22709"))
+    ui.change_status(bufnr)
+    vim.wait(1000, function()
+      return #sent >= 2
+    end, 5)
+    assert.are.same({}, sent[1].extra)
+    assert.are.same({ release_ids = '["r1"]' }, sent[2].extra)
+    assert.are.same({ ["P/s2"] = { "release" } }, required.load())
+
+    sent = {}
+    ui.change_status(bufnr)
+    vim.wait(1000, function()
+      return #sent >= 1
+    end, 5)
+    assert.are.equal(1, #sent) -- asked up front: no refused request first
+    assert.are.same({ release_ids = '["r1"]' }, sent[1].extra)
+    vim.ui.select = orig_select
+  end)
 end)
