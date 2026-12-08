@@ -36,7 +36,7 @@ return {
                 },
             },
             debugger = {
-                engine = "netcoredbg",
+                engine = "netcoredbg",  --"sharpdbg",
                 console = "integratedTerminal",
             },
             test_runner = {

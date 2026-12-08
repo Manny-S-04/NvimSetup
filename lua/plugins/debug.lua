@@ -124,7 +124,7 @@ return {
                 end
             end
             dap.listeners.before.launch.free_consoles = free_consoles
-            dap.listeners.before.attach.free_consoles = free_consoles
+            -- dap.listeners.before.attach.free_consoles = free_consoles
             -- Fresh terminal for every F5. nvim-dap reuses the integratedTerminal buffer: from its pool
             -- once the last app's terminal job has exited, otherwise dap-ui's single "DAP Console"
             -- buffer, still holding the last run's terminal. If the previous app hasn't fully exited
