@@ -377,6 +377,11 @@ local RAW = {
       api("client").request("GET", filled, { query = query, headers = { ["X-ZA-REQSIZE"] = "large" } }, cb)
     end)
   end,
+  -- the release list the Release picker uses (endpoint not yet live-confirmed)
+  releases = function(team, project, cb)
+    local r = api("releases")
+    api("client").request("GET", r.LIST_PATH:format(team, project), { query = r.LIST_QUERY }, cb)
+  end,
   users = function(team, project, cb)
     api("client").request("GET", ("/team/%s/projects/%s/users/"):format(team, project), { query = { action = "data", index = 1, range = 10 } }, cb)
   end,
@@ -453,7 +458,7 @@ local function cmd_help()
     "  :SprintsWorklist [sub]  Open the worklist; refresh | add | next | prev",
     "  :SprintsReload          Re-fetch statuses/users/fields (after a workflow change) and open buffers",
     "  :SprintsIds             Team/project/module/sprint/item ids for what you're on; pick to yank",
-    "  :SprintsRaw <what>      Raw API response (teams|projects|project|sprints|statuses|users|modules|fields|layout|",
+    "  :SprintsRaw <what>      Raw API response (teams|projects|project|sprints|statuses|users|modules|fields|layout|releases|",
     "                          get PATH k=v…, PATH may use {team} {project} {module} {sprint} {item})",
     "",
     "In a list or an item, g? shows its keys.",

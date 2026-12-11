@@ -106,6 +106,37 @@ function M.ask(field, ref, cb)
   end
 end
 
+--- Pick the item's releases (all of them: Zoho replaces the set). cb(ids|nil, label|nil).
+function M.ask_release(ref, current, cb)
+  require("sprints.api.releases").list(ref.team, ref.project, function(list, err)
+    if not list then
+      return require("sprints.ui.util").notify_error("could not load releases", err)
+    end
+    if #list == 0 then
+      return vim.notify("sprints.nvim: this project has no releases", vim.log.levels.WARN)
+    end
+    local field = { name = "Release", options = vim.tbl_map(function(r)
+      return { id = r.id, title = r.name }
+    end, list) }
+    pick_many(field, vim.deepcopy(current or {}), function(ids)
+      cb(ids, ids and fields.display({ udf = "UDF_MULTIPKL0", options = field.options }, ids))
+    end)
+  end)
+end
+
+--- Ask for a field from sprints.api.required ({ key, name, field }): the built-in Release or
+--- a UDF. cb({ [item field] = form value }|nil, label|nil), ready to merge into an update.
+function M.ask_required(f, ref, item, cb)
+  if f.key == require("sprints.api.required").RELEASE then
+    return M.ask_release(ref, item.release_ids, function(ids, label)
+      cb(ids and { release_ids = vim.json.encode(ids) }, label)
+    end)
+  end
+  M.ask(f.field, ref, function(value, label)
+    cb(value ~= nil and { [f.key] = value } or nil, label)
+  end)
+end
+
 --- Ask for each of `list` in turn. cb({ [udf] = form_value }|nil) — nil if any is cancelled.
 function M.ask_all(list, ref, cb, acc, i)
   acc, i = acc or {}, i or 1

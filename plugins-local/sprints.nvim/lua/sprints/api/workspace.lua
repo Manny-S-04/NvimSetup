@@ -139,6 +139,64 @@ function M.meta(team, project, cb)
 end
 
 
+local link_cache = {} -- "team/project" -> { workspace, project_no }
+local link_waiting = {}
+
+--- The project's number from a project details body ("15" for P15). Pure.
+function M.parse_project_no(body, project)
+  for _, r in ipairs(decode.rows(body or {}, "project")) do
+    if r.id == tostring(project) or project == nil then
+      local no = decode.pick(r, { "projNo", "projectNo" })
+      return no and tostring(no) or nil
+    end
+  end
+  return nil
+end
+
+--- What an item's web link needs besides the item: cb({ workspace, project_no }, err).
+--- workspace = config.workspace_url_name, else the team's orgName; project_no from the
+--- project details. Both are stable, so they are cached for the session.
+function M.link_info(team, project, cb)
+  local key = team .. "/" .. project
+  if link_cache[key] then
+    return async.ok(cb, link_cache[key])
+  end
+  async.shared(link_waiting, key, function(finish)
+    async.all({
+      function(done)
+        local fixed = config.options.workspace_url_name
+        if config.present(fixed) then
+          return done(tostring(fixed), nil)
+        end
+        M.teams(function(teams, err)
+          if not teams then
+            return done(nil, err)
+          end
+          for _, t in ipairs(teams) do
+            if t.id == tostring(team) and config.present(t.url_name) then
+              return done(t.url_name, nil)
+            end
+          end
+          done(nil, { message = "no url name for this team (set workspace_url_name)" })
+        end)
+      end,
+      function(done)
+        client.request("GET", ("/team/%s/projects/%s/"):format(team, project), { query = { action = "details" } },
+          function(result, err)
+            local no = result and M.parse_project_no(result.body, project)
+            done(no, not no and (err or { message = "no project number in the project details" }) or nil)
+          end)
+      end,
+    }, function(res, err)
+      if not res then
+        return finish(nil, err)
+      end
+      link_cache[key] = { workspace = res[1], project_no = res[2] }
+      finish(link_cache[key], nil)
+    end)
+  end, cb)
+end
+
 --- Your Sprints user id: config.user_id, else the project user whose email matches config.email.
 function M.me(team, project, cb)
   local o = config.options

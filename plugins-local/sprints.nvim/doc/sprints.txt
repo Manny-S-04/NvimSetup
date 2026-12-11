@@ -31,14 +31,24 @@ CONFIGURATION                                               *sprints-config*
     dc = "eu",
     team_id = nil, project_id = nil, user_id = nil, email = nil,
     page_size = 100,
-    item_url = "https://sprints.zoho.{dc}/team/{team}#itemdetails/P{project}/I{item}",
+    item_url = "https://sprints.zoho.{dc}/workspace/{workspace}#P{project_no}/itemdetails/I{no}/details",
+    workspace_url_name = nil, -- nil = the team's orgName
     api_url = nil, accounts_url = nil, -- host overrides (mock server, proxy)
     open_cmd = "split",       -- "split" | "vsplit" | "tabnew" | "edit"
     keymaps = { item = { ... }, list = { ... } }, -- false disables a key
   })
 <
 Explicit options win over environment variables, which win over defaults.
-`item_url` placeholders: {dc} {team} {project} {sprint} {item} {no}.
+`item_url` placeholders: {dc} {workspace} {project_no} {no} (item number) and
+the internal ids {team} {project} {sprint} {item}.
+
+Required fields Zoho won't name ~
+Zoho can require a field for one status change only (e.g. Release for "Ready
+to test"). The API doesn't say so and the refusal doesn't name the field, so
+on that refusal `s` asks which empty field Zoho wants, retries with it, and
+saves what worked per project + target status in
+`stdpath("data")/sprints-required.json`. Next time it asks up front. Delete
+that file to forget the rules.
 
 ==============================================================================
 COMMANDS                                                  *sprints-commands*
