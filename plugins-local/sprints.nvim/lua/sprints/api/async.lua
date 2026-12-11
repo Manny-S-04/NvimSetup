@@ -32,6 +32,25 @@ function M.all(fns, cb)
   end
 end
 
+--- One fetch per key at a time: callers that arrive while `fetch` runs wait for its result
+--- instead of firing the same requests (e.g. an item's comments and custom fields both
+--- needing the item module on a cold cache). `waiting` is the caller's own table; the
+--- closure keeps it, so a cache clear mid-fetch can't strand the queued callbacks.
+---@param fetch fun(done: fun(value: any, err: table|nil))
+function M.shared(waiting, key, fetch, cb)
+  if waiting[key] then
+    return table.insert(waiting[key], cb)
+  end
+  waiting[key] = { cb }
+  fetch(function(value, err)
+    local queue = waiting[key] or {}
+    waiting[key] = nil
+    for _, waiter in ipairs(queue) do
+      waiter(value, err)
+    end
+  end)
+end
+
 function M.fail(cb, message, type)
   vim.schedule(function()
     cb(nil, { message = message, type = type or "validation" })

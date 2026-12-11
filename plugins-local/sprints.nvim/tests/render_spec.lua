@@ -17,6 +17,16 @@ describe("sprints.ui.render", function()
     assert.are.equal("ok", lines[#lines])
   end)
 
+  it("ends with the item's web link when it has one", function()
+    local url = "https://sprints.zoho.eu/x"
+    local lines, hls = render.render({ key = "I1", url = url })
+    assert.are.equal("Link:         " .. url, lines[#lines])
+    assert.are.equal("", lines[#lines - 1])
+    local last = hls[#hls]
+    assert.are.same({ #lines - 1, 14, 14 + #url, "Underlined" }, { last.line, last.col_start, last.col_end, last.hl_group })
+    assert.are_not.equal("Link:", render.render({ key = "I1" })[#render.render({ key = "I1" })]:sub(1, 5))
+  end)
+
   it("says why comments are missing", function()
     local lines = render.render({ key = "I1", comments_error = "HTTP 404" })
     assert.are.equal("(comments unavailable: HTTP 404)", lines[#lines])

@@ -1,5 +1,7 @@
 return {
         "nvim-treesitter/nvim-treesitter",
+        -- master, not the default branch (main): main is a rewrite with no nvim-treesitter.configs,
+        -- so without this a :Lazy update moves the pinned commit onto main and setup() errors.
         branch = "master",
         build = ":TSUpdate",
         config = function()

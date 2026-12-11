@@ -4,7 +4,7 @@ return {
     },
     {
         "nvim-telescope/telescope.nvim",
-        tag = "0.1.6",
+        tag = "0.1.8", -- 0.1.6 calls vim.tbl_islist: a deprecation warning on 0.11 on the first picker
         dependencies = { "nvim-lua/plenary.nvim" },
         config = function()
             vim.api.nvim_create_autocmd("User", {

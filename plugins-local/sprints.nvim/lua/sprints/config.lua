@@ -44,9 +44,13 @@ local defaults = {
   wrap = true,
   -- page size for list endpoints (Zoho caps `range` at 100 on most of them)
   page_size = 100,
-  -- Web link for an item. Placeholders: {dc} {team} {project} {sprint} {item} {no}.
-  -- Check it against the address bar when you open an item in the browser and adjust.
-  item_url = "https://sprints.zoho.{dc}/team/{team}#itemdetails/P{project}/I{item}",
+  -- Web link for an item, as the address bar shows it (live-checked 2026-12-08):
+  --   https://sprints.zoho.eu/workspace/woodwardassociates#P15/itemdetails/I22709/details
+  -- Placeholders: {dc} {workspace} (the team's url name) {project_no} {no} (item number) and the
+  -- internal ids {team} {project} {sprint} {item}.
+  item_url = "https://sprints.zoho.{dc}/workspace/{workspace}#P{project_no}/itemdetails/I{no}/details",
+  -- The workspace's url name in that link. nil = the team's orgName from /teams/.
+  workspace_url_name = nil,
   -- Named queries for :SprintsFind <name>, e.g.
   --   { bugs = { scope = "open", status = "open", type_id = "4669..." } }
   -- (fields: see sprints.api.query). Presets saved from the :SprintsFind menu are merged on top.

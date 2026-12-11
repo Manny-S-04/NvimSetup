@@ -79,7 +79,7 @@ that doesn't expire, and the plugin mints short-lived access tokens from it.
 | `:SprintsChildren [KEY]` | | List KEY's sub items |
 | `:SprintsWork [KEY]` | `<leader>sW` | Worklist = KEY's parent's sub items (needs harpoon2) |
 | `:SprintsWorklist [sub]` | `<leader>sw` `sj` `sk` | Open the worklist; `refresh` `add` `next` `prev` |
-| `:SprintsSprint [pick]` | | Active sprint(s); `pick` chooses any (active first) |
+| `:SprintsSprint` | | Pick any sprint (active first) and list its items |
 | `:SprintsProject` | | Switch project for the session |
 | `:SprintsReload` | | Re-fetch cached statuses, users and custom fields (after an admin changes the workflow) and refresh open buffers. A failed update does this too. |
 | `:SprintsIds` | | The team (zsoid), project, item module, sprint and item ids for the item or list row you're on; pick one to yank it |

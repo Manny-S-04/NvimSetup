@@ -56,7 +56,7 @@ local function active_fetcher(team, project, on_sprints)
         return cb(nil, err)
       end
       if #active == 0 then
-        return cb(nil, { message = "no active sprint in this project (try :SprintsSprint pick)" })
+        return cb(nil, { message = "no active sprint in this project (:SprintsSprint picks any sprint)" })
       end
       local ids, names = {}, {}
       for _, s in ipairs(active) do
@@ -99,14 +99,8 @@ local function open_sprint(team, project, sprint)
   })
 end
 
-local function cmd_sprint(cmd_opts)
-  local arg = vim.trim(cmd_opts.args or "")
-  if arg == "" then
-    return open_active({})
-  end
-  if arg ~= "pick" then
-    return vim.notify("sprints.nvim: usage :SprintsSprint [pick]", vim.log.levels.WARN)
-  end
+--- :SprintsSprint — pick any sprint (active first, so <CR> on the first entry is the active one).
+local function cmd_sprint()
   require("sprints.ui.context").project(function(team, project)
     api("sprints").list(team, project, function(list, err)
       if not list then
@@ -218,25 +212,6 @@ end
 --- Item reference in a word like "PRJ-I12,", "(I12)", "#12" or "12"; nil if there's none.
 function M.ref_in_word(word)
   return word:match("[%w%-]*%d+")
-end
-
---- Does `wanted` (as typed: "I12", "PRJ-I12", "#12", "12") name this item?
---- A bare number matches the item whose key/number ends in exactly those digits.
-function M.item_matches(it, wanted)
-  local w = wanted:upper():gsub("^#", "")
-  local key, no = (it.key or ""):upper(), tostring(it.no or ""):upper()
-  if w == key or w == no then
-    return true
-  end
-  if w:match("^%d+$") then
-    return key:match("(%d+)$") == w or no:match("(%d+)$") == w
-  end
-  -- a project prefix on either side: "I12" finds "PRJ-I12", and "PRJ-I12" (copied from a
-  -- commit message) finds an item whose key is just "I12"
-  local function ends_with(s, tail)
-    return tail ~= "" and s:match("%-" .. vim.pesc(tail) .. "$") ~= nil
-  end
-  return ends_with(key, w) or ends_with(no, w) or ends_with(w, key) or ends_with(w, no)
 end
 
 --- :SprintsItem CV-I22516 — searches the project's sprints for the number (the sprint it was
@@ -402,6 +377,11 @@ local RAW = {
       api("client").request("GET", filled, { query = query, headers = { ["X-ZA-REQSIZE"] = "large" } }, cb)
     end)
   end,
+  -- the release list the Release picker uses (endpoint not yet live-confirmed)
+  releases = function(team, project, cb)
+    local r = api("releases")
+    api("client").request("GET", r.LIST_PATH:format(team, project), { query = r.LIST_QUERY }, cb)
+  end,
   users = function(team, project, cb)
     api("client").request("GET", ("/team/%s/projects/%s/users/"):format(team, project), { query = { action = "data", index = 1, range = 10 } }, cb)
   end,
@@ -467,7 +447,7 @@ local function cmd_help()
     "  :SprintsNew             New item (in the active sprint; :w creates)",
     "  :SprintsFind [PRESET]   Build a query from menus, or run a saved preset",
     "  :SprintsSearch[!] WORDS Items matching words or a number (open sprints + backlog; ! = all sprints); no arg = :SprintsFind",
-    "  :SprintsSprint [pick]   Active sprint(s); pick = choose any sprint",
+    "  :SprintsSprint          Pick a sprint (active first) and list its items",
     "  :SprintsBacklog         The project backlog",
     "  :SprintsItem [NO]       Open an item by number (defaults to the word under the cursor)",
     "  :SprintsProject         Switch project for this session",
@@ -478,7 +458,7 @@ local function cmd_help()
     "  :SprintsWorklist [sub]  Open the worklist; refresh | add | next | prev",
     "  :SprintsReload          Re-fetch statuses/users/fields (after a workflow change) and open buffers",
     "  :SprintsIds             Team/project/module/sprint/item ids for what you're on; pick to yank",
-    "  :SprintsRaw <what>      Raw API response (teams|projects|project|sprints|statuses|users|modules|fields|layout|",
+    "  :SprintsRaw <what>      Raw API response (teams|projects|project|sprints|statuses|users|modules|fields|layout|releases|",
     "                          get PATH k=v…, PATH may use {team} {project} {module} {sprint} {item})",
     "",
     "In a list or an item, g? shows its keys.",
@@ -518,13 +498,7 @@ local COMMANDS = {
     end,
     desc = "Open / refresh / step through the Sprints worklist",
   } },
-  { "SprintsSprint", cmd_sprint, {
-    nargs = "?",
-    complete = function()
-      return { "pick" }
-    end,
-    desc = "Items in the active sprint (or pick one)",
-  } },
+  { "SprintsSprint", cmd_sprint, { nargs = 0, desc = "Pick a sprint (active first) and list its items" } },
   { "SprintsBacklog", cmd_backlog, { nargs = 0, desc = "Items in the project backlog" } },
   { "SprintsItem", cmd_item, { nargs = "?", desc = "Open a Zoho Sprints item by number" } },
   { "SprintsProject", function()
@@ -545,10 +519,6 @@ local COMMANDS = {
     desc = "Show a raw Zoho Sprints API response",
   } },
 }
-M.NAMES = vim.tbl_map(function(c)
-  return c[1]
-end, COMMANDS)
-
 function M.setup()
   for _, c in ipairs(COMMANDS) do
     local fn = c[4] == false and c[2] or guarded(c[2])

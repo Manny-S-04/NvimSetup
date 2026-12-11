@@ -42,13 +42,14 @@ local function key_of(bufnr)
 end
 
 local function render_into(bufnr, item)
+  item.url = items.browse_url(item.ref, item.no, item.link)
   local lines, highlights, marks = render.render(item)
   last_marks[bufnr] = marks
   util.set_lines(bufnr, lines)
   util.apply_highlights(bufnr, highlights)
   vim.b[bufnr].sprints_ref = item.ref
   vim.b[bufnr].sprints_key = item.key
-  vim.b[bufnr].sprints_url = items.browse_url(item.ref, item.no)
+  vim.b[bufnr].sprints_url = item.url
   last_item[bufnr] = item
   util.set_readonly(bufnr, true)
   pcall(function()
@@ -101,6 +102,61 @@ local function after(bufnr, what)
   end
 end
 
+--- Ask for each field in `list` (sprints.api.required shapes), merging what comes back.
+--- cb(form|nil): nil if you cancel one.
+local function ask_each(list, ref, item, cb, acc, i)
+  acc, i = acc or {}, i or 1
+  local f = list[i]
+  if not f then
+    return cb(acc)
+  end
+  require("sprints.ui.fields").ask_required(f, ref, item, function(form)
+    if not form then
+      return cb(nil)
+    end
+    ask_each(list, ref, item, cb, vim.tbl_extend("force", acc, form), i + 1)
+  end)
+end
+
+--- Send the status change; on Zoho's "fill up the mandatory fields" (which names no field),
+--- ask which empty field it wants, retry with it, and remember what worked for next time.
+---@param asked string[] keys of the fields sent so far (what gets remembered on success)
+local function send_status(bufnr, ref, item, choice, what, extra, asked)
+  local required = require("sprints.api.required")
+  items.set_status(ref, choice.id, function(ok, err)
+    if ok then
+      if #asked > 0 then
+        required.save(required.remember(required.load(), ref.project, choice.id, asked))
+      end
+      vim.notify("sprints.nvim: " .. what)
+      return M.refresh(bufnr)
+    end
+    local left = vim.tbl_filter(function(f)
+      return not vim.tbl_contains(asked, f.key)
+    end, required.empty_fields(item))
+    if not required.is_refusal(err) or #left == 0 then
+      return after(bufnr, what)(nil, err)
+    end
+    vim.ui.select(left, {
+      prompt = ("Zoho wants a required field for %s (it won't say which). Fill in:"):format(choice.name),
+      format_item = function(f)
+        return f.name
+      end,
+    }, function(f)
+      if not f then
+        return vim.notify("sprints.nvim: status change cancelled", vim.log.levels.WARN)
+      end
+      require("sprints.ui.fields").ask_required(f, ref, item, function(form)
+        if not form then
+          return vim.notify("sprints.nvim: status change cancelled", vim.log.levels.WARN)
+        end
+        send_status(bufnr, ref, item, choice, what, vim.tbl_extend("force", extra, form),
+          vim.list_extend(vim.deepcopy(asked), { f.key }))
+      end)
+    end)
+  end, extra)
+end
+
 function M.change_status(bufnr)
   local ref, item = ref_of(bufnr), last_item[bufnr] or {}
   items.statuses(ref, function(list, err)
@@ -123,17 +179,26 @@ function M.change_status(bufnr)
         return
       end
       local what = ("%s: %s → %s"):format(key_of(bufnr), item.status or "?", choice.name)
-      -- mandatory custom fields still empty: ask for them and send them with the change,
-      -- since Zoho refuses the status change without them
-      local missing = require("sprints.api.fields").missing(item, item.field_defs or {})
-      if #missing == 0 then
-        return items.set_status(ref, choice.id, after(bufnr, what))
+      -- up front: the layout's mandatory fields still empty, plus what this change needed
+      -- last time (see sprints.api.required), so a known rule costs no failed request
+      local required = require("sprints.api.required")
+      local upfront = vim.tbl_map(function(f)
+        return { key = f.udf, name = f.name, field = f }
+      end, require("sprints.api.fields").missing(item, item.field_defs or {}))
+      for _, f in ipairs(required.needed(required.load(), ref.project, choice.id, item)) do
+        if not vim.tbl_contains(vim.tbl_map(function(u)
+          return u.key
+        end, upfront), f.key) then
+          table.insert(upfront, f)
+        end
       end
-      require("sprints.ui.fields").ask_all(missing, ref, function(udf)
-        if not udf then
+      ask_each(upfront, ref, item, function(extra)
+        if not extra then
           return vim.notify("sprints.nvim: status change cancelled", vim.log.levels.WARN)
         end
-        items.set_status(ref, choice.id, after(bufnr, what), udf)
+        send_status(bufnr, ref, item, choice, what, extra, vim.tbl_map(function(f)
+          return f.key
+        end, upfront))
       end)
     end)
   end)
@@ -142,19 +207,27 @@ end
 --- Set one of the project's custom fields.
 function M.set_field(bufnr)
   local ref, item = ref_of(bufnr), last_item[bufnr] or {}
-  local list = item.custom_fields or {}
-  if #list == 0 then
-    return vim.notify("sprints.nvim: " .. (item.fields_error or "this project has no custom fields"),
-      vim.log.levels.WARN)
-  end
+  local RELEASE = { release = true }
+  local list = vim.list_extend({ RELEASE }, item.custom_fields or {})
   vim.ui.select(list, {
     prompt = key_of(bufnr) .. " field",
     format_item = function(v)
+      if v == RELEASE then
+        return "Release: " .. (item.release or "—")
+      end
       return ("%s: %s"):format(v.field.name, v.text or (v.field.mandatory and "(empty, required)" or "—"))
     end,
   }, function(v)
     if not v then
       return
+    end
+    if v == RELEASE then
+      return require("sprints.ui.fields").ask_release(ref, item.release_ids, function(ids, label)
+        if ids then
+          items.update(ref, { release_ids = vim.json.encode(ids), check_dependent = "true" },
+            after(bufnr, ("%s: Release → %s"):format(key_of(bufnr), label or "")))
+        end
+      end)
     end
     require("sprints.ui.fields").ask(v.field, ref, function(value, label)
       if value ~= nil then
@@ -311,11 +384,17 @@ function M.comment(bufnr)
   end)
 end
 
+local function no_link()
+  vim.notify("sprints.nvim: no web link for this item (r to retry; check workspace_url_name / item_url)",
+    vim.log.levels.WARN)
+end
+
 function M.open_in_browser(bufnr)
   local url = vim.b[bufnr].sprints_url
-  if url then
-    vim.ui.open(url)
+  if not url then
+    return no_link()
   end
+  vim.ui.open(url)
 end
 
 function M.yank_key(bufnr)
@@ -323,9 +402,10 @@ function M.yank_key(bufnr)
 end
 
 function M.yank_url(bufnr)
-  if vim.b[bufnr].sprints_url then
-    util.yank(vim.b[bufnr].sprints_url, "link")
+  if not vim.b[bufnr].sprints_url then
+    return no_link()
   end
+  util.yank(vim.b[bufnr].sprints_url, "link")
 end
 
 function M.open_parent(bufnr)
@@ -519,13 +599,16 @@ function M.read_cmd(bufnr)
 end
 
 --- Fetch and open. `hint` (e.g. the key from a list row) only feeds the loading message.
+--- The loading line is transient progress, so it's echoed outside :messages history and
+--- cleared once the item opens; a failure replaces it with the error (which is kept).
 function M.open_ref(ref, hint, opts)
-  vim.notify("sprints.nvim: loading " .. (hint or ref.item) .. "…")
+  vim.api.nvim_echo({ { "sprints.nvim: loading " .. (hint or ref.item) .. "…" } }, false, {})
   items.get(ref, function(item, err)
     if not item then
       return util.notify_error("failed to fetch " .. (hint or ref.item), err)
     end
     M.open(item, opts)
+    vim.api.nvim_echo({ { "" } }, false, {})
   end)
 end
 

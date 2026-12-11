@@ -2,7 +2,29 @@
 -- Function keys work in every terminal. Combos like Ctrl+. and Ctrl+Shift+B only reach Neovim if
 -- your terminal sends them (Windows Terminal usually does), so each has a <leader> fallback.
 -- Forgot a key? F1 shows a guide for what you're doing; <leader>? searches every mapping by description.
-local map = vim.keymap.set
+-- Under tmux (and terminals whose terminfo lists kf13+), Shift/Ctrl+F-keys reach Neovim as
+-- plain high F-keys: Shift+F5 is <F17>, Ctrl+F5 <F29>, Ctrl+Shift+F5 <F41> (xterm's +12/+24/+36).
+-- So every modified F-key mapping is also set on its high F-key twin. Nothing else sends those.
+local FKEY_OFFSET = { ["S-"] = 12, ["C-"] = 24, ["C-S-"] = 36, ["S-C-"] = 36 }
+
+---@param lhs string
+---@return string|nil
+local function high_fkey(lhs)
+    local mods, n = lhs:match("^<([CS]%-[CS]?%-?)F(%d+)>$")
+    local offset = mods and FKEY_OFFSET[mods]
+    if not offset or tonumber(n) > 12 then return nil end
+    return ("<F%d>"):format(tonumber(n) + offset)
+end
+
+local function map(mode, lhs, rhs, opts)
+    vim.keymap.set(mode, lhs, rhs, opts)
+    local twin = high_fkey(lhs)
+    if twin then
+        local twin_opts = vim.tbl_extend("force", opts or {}, {})
+        twin_opts.desc = twin_opts.desc and (twin_opts.desc .. " [" .. twin .. " in tmux]")
+        vim.keymap.set(mode, twin, rhs, twin_opts)
+    end
+end
 
 local function dap() return require("dap") end
 -- easy-dotnet's features are subcommands of :Dotnet (lazy.nvim loads the plugin on first use).

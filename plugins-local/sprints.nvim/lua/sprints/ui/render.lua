@@ -11,6 +11,7 @@ local META_FIELDS = {
   { key = "issue_type", label = "Type" },
   { key = "points", label = "Points" },
   { key = "sprint_name", label = "Sprint" },
+  { key = "release", label = "Release", empty = "—" },
   { key = "epic", label = "Epic" },
   { key = "reporter", label = "Created by" },
   { key = "updated", label = "Updated", date = true, time = true },
@@ -133,6 +134,12 @@ function M.render(item)
         add("")
       end
     end
+  end
+
+  if item.url and item.url ~= "" then -- last, so G lands on it; gx/yu open or copy it anywhere
+    add("")
+    local label = ("%-14s"):format("Link:")
+    hl(add(label .. item.url), #label, #label + #item.url, "Underlined")
   end
 
   return lines, highlights, marks

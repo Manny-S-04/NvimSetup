@@ -6,7 +6,8 @@ return {
     name = "sprints.nvim",
     cmd = { "Sprints", "SprintsMine", "SprintsSprint", "SprintsBacklog", "SprintsItem",
         "SprintsProject", "SprintsRefresh", "SprintsRaw", "SprintsBoard", "SprintsNew", "SprintsSearch",
-        "SprintsFind", "SprintsParent", "SprintsChildren", "SprintsWork", "SprintsWorklist" },
+        "SprintsFind", "SprintsParent", "SprintsChildren", "SprintsWork", "SprintsWorklist",
+        "SprintsReload", "SprintsIds" },
     -- Item buffers are named sprints://I22516: load on reading one (harpoon, :e, a session),
     -- so a ticket reopens by name before any :Sprints command has run.
     event = { "BufReadCmd sprints:/*" }, -- matches sprints://I1 and harpoon's sprints:/I1
