@@ -1,4 +1,5 @@
 local lsps = {
+    "clangd",
     "gopls",
     "html",
     "cssls",
