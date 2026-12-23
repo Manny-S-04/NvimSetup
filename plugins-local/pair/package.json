@@ -1,0 +1,10 @@
+{
+  "name": "pair",
+  "version": "0.1.0",
+  "description": "Local pair programmer: repo-aware, compile-verified snippets from a local Ollama model",
+  "type": "module",
+  "bin": { "pair": "bin/pair.mjs" },
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test test/unit.test.mjs test/providers.test.mjs test/codex.test.mjs test/loop.test.mjs test/nvim.test.mjs" },
+  "license": "MIT"
+}

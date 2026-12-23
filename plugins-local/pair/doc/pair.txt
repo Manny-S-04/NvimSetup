@@ -1,0 +1,396 @@
+*pair.txt*  A local pair programmer: compile-verified code from your own LLM
+
+Author:  Manny Singh
+License: MIT
+
+==============================================================================
+CONTENTS                                                       *pair-contents*
+
+  1. Introduction ............................................ |pair-intro|
+  2. Requirements ..................................... |pair-requirements|
+  3. Setup ................................................... |pair-setup|
+  4. Commands ............................................. |pair-commands|
+  5. Asking for code ........................................... |pair-ask|
+  6. Ghost text ............................................ |pair-ghost|
+  7. Rules and :PairTeach ................................... |pair-rules|
+  8. Providers ......................................... |pair-providers|
+  9. Neovim options ........................................ |pair-options|
+ 10. Server configuration .............................. |pair-config-json|
+ 11. The server .......................................... |pair-server|
+ 12. Health, logs and troubleshooting ............... |pair-troubleshooting|
+
+==============================================================================
+1. INTRODUCTION                                                   *pair-intro*
+
+You mark a spot and say what you want. You keep working. A little later the
+code appears in that spot, already compiled against your project. The model
+runs on your own hardware: Ollama on your machine, or a model server on your
+network.
+
+For each request pair:
+
+- builds context: your buffer (unsaved changes included) plus the real
+  signatures and short bodies of the types and methods used near the
+  cursor, from a tree-sitter map of the repository, so the code calls your
+  API instead of a generic one;
+- asks the model once for one code block;
+- compiles a private copy of the repository with the code in place (dotnet,
+  cargo, tsc, go build). Only new errors count, so your half-finished code
+  elsewhere doesn't matter;
+- on errors, sends them back with the real members of every type they name,
+  up to 4 attempts;
+- puts the result in your buffer. If it did not compile, or you edited that
+  region meanwhile, it opens in a split instead.
+
+Separately, |pair-ghost| shows grey inline suggestions as you type.
+
+==============================================================================
+2. REQUIREMENTS                                            *pair-requirements*
+
+- Neovim 0.10 or newer, Node 20 or newer, and `curl`.
+- An LLM server: Ollama (`ollama pull qwen2.5-coder:7b`) or any
+  OpenAI-compatible server. See |pair-providers|.
+- To verify code, your language's build tool on PATH (`dotnet`, `cargo`,
+  `tsc`, `go`). Without it results are marked "not verified".
+
+==============================================================================
+3. SETUP                                                          *pair-setup*
+                                                              *pair.setup()*
+With lazy.nvim: >lua
+    {
+      '<your-github-user>/pair',
+      opts = {},
+      keys = {
+        { '<leader>pa', ':PairAsk<CR>', mode = { 'n', 'v' },
+          desc = 'pair: ask' },
+        { '<leader>pj', '<cmd>PairJobs<CR>', desc = 'pair: jobs' },
+        { '<leader>pl', '<cmd>PairLast<CR>', desc = 'pair: last result' },
+        { '<leader>pt', '<cmd>PairTeach<CR>', desc = 'pair: teach a rule' },
+      },
+    }
+<
+Only the first call to `require('pair').setup()` takes effect. If nothing
+calls it, the plugin sets itself up with defaults when Neovim starts.
+
+The server starts on first use; see |pair-server|.
+
+==============================================================================
+4. COMMANDS                                                    *pair-commands*
+
+                                                                  *:PairAsk*
+:PairAsk [{prompt}]
+:{range}PairAsk [{prompt}]
+    Ask for code. Without {prompt} you are asked for it. What gets written
+    or replaced depends on where you are; see |pair-ask|.
+
+:PairAsk! [{prompt}]
+    The whole file is the target, for changes that touch several places
+    (change a variable's type and every use of it). Fine for small files;
+    a 7B model gets slow and sloppy on big ones.
+
+                                                                 *:PairJobs*
+:PairJobs
+    List jobs (queued, running, done, failed). Pick one to see its result.
+
+                                                                 *:PairLast*
+:PairLast
+    Show the last finished result in a split: the code, whether it
+    compiled, the model's one-line plan and any notes.
+
+                                                               *:PairCancel*
+:PairCancel
+    Cancel the newest queued or running job.
+
+                                                              *:PairRestart*
+:PairRestart
+    Restart the pair server: it cancels every queued and running job
+    (their results are lost, as is the |:PairJobs| history), shuts down,
+    and once the port is free a new server is started. Use it after
+    changing `~/.pair/config.json` or updating pair. If no server is
+    running it just starts one. Each step is reported as a message.
+
+                                                             *:PairProvider*
+:PairProvider [{name}]
+    Switch the LLM |:PairAsk| jobs use. Without {name}, pick from every
+    Ollama model you have, Codex (if its CLI is installed) and the models of
+    every configured server; the one in use is marked and comes first. A row
+    that is not ready yet runs what it needs: `codex login`, `ollama pull`.
+    The choice holds for every Neovim on this machine (it is kept in
+    `~/.pair/picked.json`); "use the config" forgets it.
+    The list also opens when a job fails because its LLM is unusable; the
+    job then runs on what you pick.
+
+:PairProvider! [{name}]
+    The same, for ghost text. Codex is not offered: it has no
+    fill-in-the-middle.
+
+                                                                *:PairTeach*
+:PairTeach [{correction}]
+    Turn a correction into a rule so the mistake is not repeated. See
+    |pair-rules|.
+
+                                                              *:PairSuggest*
+:PairSuggest
+    Ask for a ghost-text suggestion now and report what happened. Use it
+    when you expect a suggestion and see none.
+
+                                                       *:PairCompleteToggle*
+:PairCompleteToggle
+    Turn ghost text off or on.
+
+==============================================================================
+5. ASKING FOR CODE                                                  *pair-ask*
+
+The target of |:PairAsk| depends on where you are:
+
+  Normal mode, blank line   New code is written there.
+  Normal mode, on code      The function, method or statement under the
+                            cursor is replaced ("make this async", "handle
+                            nulls here"). Inside a function means the whole
+                            function.
+  Visual mode               Exactly the selection is replaced.
+  :PairAsk!                 The whole file.
+
+- Keep editing while it works. The target is tracked with an extmark, so
+  lines added or removed elsewhere don't matter.
+- Code the request didn't ask to remove (a function, an `export` line) must
+  still be there, or the answer is sent back. Say "remove", "delete" or
+  "rename" when you do want something gone.
+- Requests from several buffers queue and run one at a time.
+- Inserted lines stay highlighted until your next edit. `u` undoes the
+  whole insertion.
+- A result that didn't compile opens in a split instead of going into your
+  code, unless |pair-apply_unverified| is set.
+
+==============================================================================
+6. GHOST TEXT                                                     *pair-ghost*
+
+While you type in insert mode and pause, a grey suggestion appears at the
+cursor. The model sees the code before and after the cursor, plus outlines
+of the types used nearby.
+
+  <C-l>   Accept the suggestion.
+  <M-l>   Accept only its first line.
+
+Type on to ignore it. Typing what it shows keeps it (shrinking) without
+asking the model again; typing something else asks again. With no
+suggestion showing, both keys do what they normally do.
+
+Options go in `complete` (see |pair-options|): >lua
+    opts = { complete = {
+      accept = '<C-y>', accept_line = '<M-y>',
+      debounce_ms = 350, filetypes = { 'cs', 'typescript' },
+    } }
+<
+`complete = false` turns ghost text off. Server side, `completeModel` picks
+a smaller, faster model for it (|pair-config-json|).
+
+==============================================================================
+7. RULES AND :PAIRTEACH                                           *pair-rules*
+
+Rules are instructions added to every job, so the model writes code the way
+you want instead of the literal minimum:
+
+  `~/.pair/rules.md`         All projects (`%USERPROFILE%\.pair` on Windows).
+  `<repo>/.pair/rules.md`    One project, added after the global rules.
+
+A section whose heading carries extensions, like `## C# [cs]`, only applies
+to files with those extensions; untagged sections apply to all. One global
+file can hold rules for every language. `pair rules <file>` prints what a
+file gets. Start from `examples/rules.md`.
+
+Keep rules few and concrete: a small model follows a handful of clear rules
+well and fifty badly.
+
+                                                         *pair-teach*
+Teaching. When pair keeps making the same mistake, turn your correction into
+a rule:
+
+- `:PairTeach don't wrap the result in Task.Run` (or `:PairTeach` alone to
+  be asked).
+- Or automatically: when a follow-up |:PairAsk| on the same spot, within 20
+  minutes, reads like a correction ("don't", "instead", "never", "wrong",
+  "without"...), pair offers to do it. See |pair-teach_on_correction|.
+
+The model proposes one short, general rule and the file types it applies
+to. You choose: add it to this project, add it to the global rules, edit it
+first, or skip. It is appended under `## Learned [ext]`, and exact duplicates
+are skipped. Nothing is written without your choice: rules a model adds
+unsupervised drift and pile up, and a long rules file makes a small model
+worse. Prune `## Learned` now and then.
+
+The rule is written by the same provider as your jobs (|pair-provider|).
+
+==============================================================================
+8. PROVIDERS                                                  *pair-providers*
+
+One Ollama on your machine needs no configuration. To use more (a bigger
+model on a work server, a laptop using a desktop's GPU), name them in
+`~/.pair/config.json`: >json
+    {
+      "providers": {
+        "work": { "type": "openai", "url": "http://gpu-box:8000/v1",
+                  "model": "deepseek-coder-v2", "apiKeyEnv": "WORK_LLM_KEY" },
+        "home": { "type": "ollama", "url": "http://127.0.0.1:11434",
+                  "model": "qwen2.5-coder:7b",
+                  "completeModel": "qwen2.5-coder:3b" }
+      },
+      "provider": ["work", "home"],
+      "completeProvider": "home"
+    }
+<
+Provider fields:
+
+  `type`           `"ollama"` (default) or `"openai"` for any
+                   OpenAI-compatible server (vLLM, LM Studio, llama.cpp
+                   server, TGI). `"codex"` is the Codex CLI: always there
+                   as "codex", needs no entry. It sends the code context to
+                   OpenAI and uses your plan's quota.
+  `effort`         Codex only: reasoning effort, e.g. `"medium"`.
+  `url`            Ollama's address, or the OpenAI-compatible base URL
+                   (ending in `/v1`).
+  `model`          Model for jobs.
+  `completeModel`  Model for ghost text. Default: `model`.
+  `apiKeyEnv`      Name of the environment variable holding the API key.
+                   Keys never go in the file.
+  `fim`            Fill-in-the-middle format for ghost text: `"qwen"`,
+                   `"deepseek"`, `"starcoder"`, `"codellama"` or `"auto"`.
+
+Choosing one:
+
+- `provider` and `completeProvider` name the provider for jobs and for ghost
+  text. A list means "the first one that answers", so one config works in
+  the office and at home. Reachability is cached for a minute.
+- `PAIR_PROVIDER` and `PAIR_COMPLETE_PROVIDER` (environment) win over the
+  file, so each machine can choose without editing a shared config.
+- |:PairProvider| choices win over the file, and lose to the environment and
+  to |pair-provider| set in |pair.setup()|.
+
+`fim = "auto"` reads the format from the model name (Qwen, DeepSeek Coder,
+StarCoder, CodeLlama). Any other model uses Ollama's own suffix support on
+Ollama; on an OpenAI-compatible server, set `fim` for that provider.
+Reasoning models' `<think>...</think>` is removed from answers.
+
+==============================================================================
+9. NEOVIM OPTIONS                                               *pair-options*
+
+Passed to |pair.setup()|.
+
+                                                                  *pair-url*
+url ~
+    Default: `"http://127.0.0.1:7777"`. The pair server. Match `port` in
+    |pair-config-json|.
+
+                                                              *pair-poll_ms*
+poll_ms ~
+    Default: `2500`. How often job status is checked.
+
+                                                           *pair-server_cmd*
+server_cmd ~
+    Default: `{ 'node', '<plugin>/bin/pair.mjs', 'serve', '--detach' }`.
+    Started when the server isn't running. `false` means you start it
+    yourself.
+
+                                                     *pair-apply_unverified*
+apply_unverified ~
+    Default: `false`. Put results that did not compile into your code too,
+    instead of a split.
+
+                                                             *pair-provider*
+provider ~
+    Default: `nil` (what you last picked with |:PairProvider|, else the
+    config). Provider for jobs: a name, or a list meaning the first reachable
+    one. Set, it wins over the pick at every start. See |pair-providers|.
+
+                                                    *pair-complete_provider*
+complete_provider ~
+    Default: `nil` (falls back to `provider`, then the server's choice).
+    Provider for ghost text.
+
+                                                  *pair-teach_on_correction*
+teach_on_correction ~
+    Default: `true`. Offer a rule after a follow-up that reads like a
+    correction. See |pair-teach|.
+
+                                                             *pair-complete*
+complete ~
+    Ghost-text options, or `false` to turn ghost text off:
+
+      `enabled`      Default `true`. Toggled by |:PairCompleteToggle|.
+      `debounce_ms`  Default `350`. Pause before asking.
+      `accept`       Default `'<C-l>'`.
+      `accept_line`  Default `'<M-l>'`.
+      `filetypes`    Default `nil` (every file buffer), or a list.
+
+==============================================================================
+10. SERVER CONFIGURATION                                   *pair-config-json*
+
+Later layers win: built-in defaults, `~/.pair/config.json`,
+`<repo>/.pair.json` (or `<repo>/.pair/config.json`), then the options of a
+single request.
+
+  Key                Default                   ~
+  `model`            `qwen2.5-coder:7b`        Model for jobs (single Ollama).
+  `ollamaUrl`        `http://127.0.0.1:11434`  The single Ollama.
+  `providers`        `{}`                      See |pair-providers|.
+  `provider`         first provider            For jobs; a list = first
+                                               reachable.
+  `completeProvider` `provider`                For ghost text.
+  `completeModel`    `model`                   Smaller model for ghost text.
+  `completeFamily`   `auto`                    FIM format (single Ollama).
+  `numCtx`           `16384`                   Context window per request.
+  `contextTokens`    `7000`                    Repository context to send.
+  `maxOutputTokens`  `1200`                    Longest answer.
+  `temperature`      `0.2`
+  `maxAttempts`      `4`                       Compile-and-retry rounds.
+  `timeBudgetSec`    `600`                     Then return the best attempt.
+  `checkTimeoutSec`  `300`                     Per compile.
+  `check`            auto                      Your own build command, or
+                                               `false` to skip verifying.
+  `port`             `7777`                    Server port.
+  `keepAlive`        `2m`                      How long Ollama keeps the job
+                                               model loaded.
+  `completeKeepAlive` `30m`                    The same for ghost text.
+
+==============================================================================
+11. THE SERVER                                                   *pair-server*
+
+The plugin talks to a small local server (`bin/pair.mjs serve`). If it isn't
+running, |pair-server_cmd| starts it in the background. It outlives Neovim,
+which keeps the model warm. Run `pair serve` in a terminal to watch it live.
+
+The `pair` command line uses the same engine: >
+    pair ask src/File.cs --line 23 --prompt "implement Transfer"
+    pair ask src/File.cs --line 23-25 --prompt "..." --apply
+    pair context src/File.cs --line 23 --prompt "..."   (what the model sees)
+    pair doctor                  (every provider, the models, the build)
+    pair rules src/File.cs       (the rules that file gets)
+    pair learn src/File.cs "don't use Task.Run"
+    pair bench --model qwen3:8b  (compare models on C# tasks)
+<
+Lines are 1-based. `--line N` inserts before line N; `--line N-M` replaces
+lines N to M. `--provider` and `--model` override the configuration.
+
+==============================================================================
+12. HEALTH, LOGS AND TROUBLESHOOTING                    *pair-troubleshooting*
+
+`:checkhealth pair` checks node, curl and the server, and lists every
+provider with whether it is reachable and has its model.
+
+Every job is logged in full (the prompt, each reply, each compile) under
+`~/.pair/logs/`. The server's own log is `~/.pair/server.log`. When a result
+is bad, read the job log first: it shows whether the context was missing
+something or the model was.
+
+  Server won't start     Read `~/.pair/server.log`; run `pair serve` to see
+                         the error directly.
+  :PairRestart says the  The server was started by an older pair without
+  server cannot be       the shutdown endpoint. Stop the node process on
+  stopped from here      the port by hand once; after that it works.
+  "not verified"         No build command found. Set `check`.
+  No ghost text          |:PairSuggest| says why.
+  Provider unreachable   Off the office network? Use a list in `provider`
+                         so it falls back.
+  Unknown FIM format     Set `fim` for that provider (|pair-providers|).
+
+ vim:tw=78:ts=8:noet:ft=help:norl:
